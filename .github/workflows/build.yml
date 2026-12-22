@@ -1,0 +1,76 @@
+name: BlueStacks APK
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: Windows IPv4
+        required: true
+        default: '192.168.0.103'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BT: '35.0.0'
+      HOST_IP: ${{ inputs.host }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore Android Build Tools
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .android-tools
+          key: android-${{ runner.os }}-${{ runner.arch }}-${{ env.BT }}-v1
+      - name: Prepare Android Build Tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/$BT/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BT"
+          fi
+          cp -a "$ANDROID_HOME/build-tools/$BT" .android-tools
+      - name: Fetch original APK
+        env:
+          APK_URL: ${{ secrets.APK_URL }}
+        run: |
+          : "${APK_URL:?Set the APK_URL repository secret}"
+          curl -fsSL --proto '=https' --retry 3 "$APK_URL" -o "$RUNNER_TEMP/source.apk"
+      - name: Patch and align
+        run: |
+          python3 prepare_apk.py --source "$RUNNER_TEMP/source.apk" --host "$HOST_IP"
+          .android-tools/zipalign -P 16 -v 4 local-unsigned.apk aligned.apk
+      - name: Sign and verify
+        env:
+          KEYSTORE: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+        run: |
+          key="$RUNNER_TEMP/local.jks"
+          if [[ -n "$KEYSTORE" ]]; then
+            : "${STORE_PASS:?Set APK_KEYSTORE_PASSWORD}"
+            printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          else
+            echo "::warning::Temporary signing key. Updates require a persistent keystore."
+            export STORE_PASS="$(openssl rand -hex 24)"
+            keytool -genkeypair -keystore "$key" -alias localtest -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Local Test" -storepass:env STORE_PASS -keypass:env STORE_PASS
+          fi
+          .android-tools/apksigner sign --ks "$key" --ks-key-alias localtest --ks-pass env:STORE_PASS --key-pass env:STORE_PASS --out BlueStacks.apk aligned.apk
+          .android-tools/apksigner verify --verbose BlueStacks.apk
+          .android-tools/zipalign -c -P 16 4 BlueStacks.apk
+      - name: Save Android Build Tools
+        if: success() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .android-tools
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlueStacks-130-${{ github.run_id }}
+          path: BlueStacks.apk
+          if-no-files-found: error
+          retention-days: 7

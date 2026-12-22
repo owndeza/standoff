@@ -1,0 +1,11 @@
+/bin/
+/share/
+/lib/
+/mingw/
+/.cache/
+/crystal.zip
+/mingw.zip
+*.apk
+*.obb
+*.jks
+*.idsig
