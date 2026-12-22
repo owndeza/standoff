@@ -6,6 +6,7 @@
 /crystal.zip
 /mingw.zip
 *.apk
+!/[[]GP[]] Standoff 2 (0.12.0).apk
 *.obb
 *.jks
 *.idsig

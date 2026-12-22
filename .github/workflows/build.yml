@@ -35,15 +35,9 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BT"
           fi
           cp -a "$ANDROID_HOME/build-tools/$BT" .android-tools
-      - name: Fetch original APK
-        env:
-          APK_URL: ${{ secrets.APK_URL }}
-        run: |
-          : "${APK_URL:?Set the APK_URL repository secret}"
-          curl -fsSL --proto '=https' --retry 3 "$APK_URL" -o "$RUNNER_TEMP/source.apk"
       - name: Patch and align
         run: |
-          python3 prepare_apk.py --source "$RUNNER_TEMP/source.apk" --host "$HOST_IP"
+          python3 prepare_apk.py --host "$HOST_IP"
           .android-tools/zipalign -P 16 -v 4 local-unsigned.apk aligned.apk
       - name: Sign and verify
         env:
